@@ -17,7 +17,7 @@ Typing Frontier は、ローマ字タイピング練習と街づくりを組み�
 
 推奨 Runtime:
 
-- Node.js `22.12.0` 以上
+- Node.js `22.13.0` 以上
 - pnpm `10.15.1` 以上
 
 ```bash
@@ -39,7 +39,7 @@ pnpm format:check
 
 ## 2026年時点の技術選定メモ
 
-- Runtime: Node.js `22.12.0+`
+- Runtime: Node.js `22.13.0+`
 - Package manager: pnpm
 - Frontend: Vite + React + TypeScript
 - Test: Vitest
