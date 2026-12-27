@@ -1,25 +1,96 @@
 import { createPromptTokens } from '../domain/typing';
-import type { TypingPrompt } from '../domain/types';
+import { RESOURCE_TYPES } from '../domain/types';
 
-const prompt = (
-  id: string,
-  text: string,
-  rewardBias: TypingPrompt['rewardBias'] = {},
-): TypingPrompt => ({
-  id,
-  text,
-  tokens: createPromptTokens(text),
-  rewardBias,
-});
-
-export const PROMPTS: readonly TypingPrompt[] = [
-  prompt('harbor', 'みなと', { coin: 1.12 }),
-  prompt('windmark', 'かぜのしるし', { knowledge: 1.18 }),
-  prompt('smallhouse', 'ちいさないえ', { wood: 1.12 }),
-  prompt('route', 'ふねのこうろ', { stone: 1.1 }),
-  prompt('soil', 'つちといし', { wood: 1.08, stone: 1.18 }),
-  prompt('mapdesk', 'ちずとほん', { knowledge: 1.2 }),
-  prompt('quietbay', 'しずかなうみ', { coin: 1.08, knowledge: 1.08 }),
-  prompt('worklight', 'こうぼうのひ', { stone: 1.08, knowledge: 1.08 }),
-  prompt('ownstep', 'じぶんのあし', { coin: 1.08, wood: 1.08 }),
+const lessons = [
+  [
+    '青い海 あおいうみ',
+    '朝の浜 あさのはま',
+    '島の風 しまのかぜ',
+    '舟を出す ふねをだす',
+    '海の色 うみのいろ',
+    '高い空 たかいそら',
+    '波の音 なみのおと',
+    '白い帆 しろいほ',
+    '貝を拾う かいをひろう',
+    '森の朝 もりのあさ',
+    '月明かり つきあかり',
+    '遠い岬 とおいみさき',
+    '木の小屋 きのこや',
+    '星の砂 ほしのすな',
+    '雲の影 くものかげ',
+    '坂の道 さかのみち',
+    '赤い屋根 あかいやね',
+    '潮の香り しおのかおり',
+    '夏の雨 なつのあめ',
+    '鳥の声 とりのこえ',
+  ],
+  [
+    '丘に旗を立てる おかにはたをたてる',
+    '港に船が着く みなとにふねがつく',
+    '地図を広げる ちずをひろげる',
+    '森に道を作る もりにみちをつくる',
+    '桟橋を渡る さんばしをわたる',
+    '小鳥がさえずる ことりがさえずる',
+    '森の図書館 もりのとしょかん',
+    '夕日を追う船 ゆうひをおうふね',
+    '浜で貝を探す はまでかいをさがす',
+    '浜辺のキャンプ はまべのきゃんぷ',
+    '海に映る満月 うみにうつるまんげつ',
+    '灯台の明かり とうだいのあかり',
+    '静かな入り江 しずかないりえ',
+    '岩場を歩く いわばをあるく',
+    '小舟を磨く こぶねをみがく',
+    '工房の煙 こうぼうのけむり',
+    '風を待つヨット かぜをまつよっと',
+    'ボートをこぐ ぼーとをこぐ',
+    '星を読む夜 ほしをよむよる',
+    '石を積み上げる いしをつみあげる',
+  ],
+  [
+    '真っ赤な朝日が昇る まっかなあさひがのぼる',
+    '漂流物を拾う ひょうりゅうぶつをひろう',
+    '波がそっと砂を洗う なみがそっとすなをあらう',
+    '水平線に月が浮かぶ すいへいせんにつきがうかぶ',
+    '島の案内図を描く しまのあんないずをえがく',
+    '今夜は星が近い こんやはほしがちかい',
+    '風車がゆっくり回る ふうしゃがゆっくりまわる',
+    '岬の向こうに虹が出る みさきのむこうににじがでる',
+    '船長が鐘を鳴らす せんちょうがかねをならす',
+    '潮風にシャツが踊る しおかぜにしゃつがおどる',
+    '小さな入り江に集合 ちいさないりえにしゅうごう',
+    '船員が帆をたたむ せんいんがほをたたむ',
+    '真っ白な雲が流れる まっしろなくもがながれる',
+    '夜明けの出航準備 よあけのしゅっこうじゅんび',
+    'コーヒーの香る工房 こーひーのかおるこうぼう',
+    '満天の星を見上げる まんてんのほしをみあげる',
+    '砂浜に足跡が残る すなはまにあしあとがのこる',
+    '海鳥が一斉に飛ぶ うみどりがいっせいにとぶ',
+    '遠くで汽笛が響く とおくできてきがひびく',
+    '新しい海図を開く あたらしいかいずをひらく',
+  ],
 ];
+export const PROMPTS = lessons.map((rows, level) =>
+  rows.map((row, i) => {
+    const [text, kana] = row.split(' ') as [string, string];
+    return {
+      id: kana,
+      text,
+      kana,
+      tokens: createPromptTokens(kana),
+      rewardBias: { [RESOURCE_TYPES[(i + level) % 4]!]: 1.2 },
+    };
+  }),
+);
+export function question(n: number) {
+  const round = Math.floor((n - 20) / 5);
+  const level = n < 8 ? 0 : n < 20 ? 1 : [2, 0, 1][round % 3]!;
+  const set = PROMPTS[level]!;
+  const index =
+    n < 8
+      ? n
+      : n < 20
+        ? n - 8
+        : ((level === 0 ? 8 : level === 1 ? 12 : 0) + Math.floor(round / 3) * 5 + (n % 5)) %
+          set.length;
+  return { ...set[index]!, difficulty: ['初級', '中級', '上級'][level] };
+}
