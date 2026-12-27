@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canUpgradeBuilding, getUpgradeCost, upgradeBuilding } from '../src/domain/city';
+import { analyze, applyEdit, plot, price } from '../src/domain/city';
 import { createInitialGameState, calculateTypingReward } from '../src/domain/game';
 import { createResources } from '../src/domain/resources';
 import type { GameState, TypingMetrics, TypingPrompt } from '../src/domain/types';
@@ -52,10 +52,7 @@ describe('reward calculation', () => {
     const state = wealthyState();
     const upgraded = {
       ...state,
-      buildings: {
-        ...state.buildings,
-        camp: { id: 'camp' as const, level: 5 },
-      },
+      town: { extent: 1, plots: [plot('camp', { x: 0, z: 0 }, 0, 5)] },
     };
     const normal = calculateTypingReward(state, prompt, metrics());
     const boosted = calculateTypingReward(upgraded, prompt, metrics());
@@ -68,18 +65,15 @@ describe('building upgrades', () => {
   it('upgrades only when resources are enough', () => {
     const state = createInitialGameState();
 
-    expect(canUpgradeBuilding(state, 'workshop')).toBe(false);
-    expect(upgradeBuilding(state, 'workshop')).toBe(state);
+    expect(applyEdit(state, { type: 'place', plot: plot('workshop', { x: 2, z: 1 }) })).toBe(state);
   });
-
   it('spends resources after upgrade', () => {
     const state = wealthyState();
-    const cost = getUpgradeCost('lumberYard', state.buildings.lumberYard.level);
-    const upgraded = upgradeBuilding(state, 'lumberYard');
-
-    expect(cost).not.toBeNull();
-    expect(upgraded.buildings.lumberYard.level).toBe(1);
-    expect(upgraded.resources.coin).toBe(state.resources.coin - (cost?.coin ?? 0));
-    expect(upgraded.resources.wood).toBe(state.resources.wood - (cost?.wood ?? 0));
+    const from = state.town.plots.find((p) => p.kind === 'camp')!;
+    const cost = price('camp', state.town, 1);
+    const upgraded = applyEdit(state, { type: 'upgrade', from });
+    expect(analyze(upgraded.town.plots).best.camp).toBe(2);
+    expect(upgraded.resources.coin).toBe(state.resources.coin - cost.coin);
+    expect(upgraded.resources.wood).toBe(state.resources.wood - cost.wood);
   });
 });

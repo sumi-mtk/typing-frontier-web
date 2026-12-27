@@ -1,122 +1,102 @@
+import { BUILDING_IDS, RESOURCE_TYPES, type PlayerStats, type Kind, type Plot } from './types';
 import {
-  BUILDING_IDS,
-  RESOURCE_TYPES,
-  type BuildingId,
-  type GameState,
-  type Resources,
-} from './types';
+  catalog,
+  initialTown,
+  analyze,
+  footprint,
+  terrainIssue,
+  key,
+  land,
+  areas,
+  plot,
+} from './city';
 import { SAVE_VERSION, createInitialGameState } from './game';
-
 export const SAVE_KEY = 'typing-frontier-save';
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const numberOrZero = (value: unknown): number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
-
-const parseResources = (value: unknown): Resources | null => {
-  if (!isRecord(value)) {
+const record = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const count = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+function migrate(data: unknown) {
+  if (
+    !record(data) ||
+    (data.version !== 1 && data.version !== SAVE_VERSION) ||
+    !record(data.resources) ||
+    !record(data.stats)
+  )
     return null;
+  const state = createInitialGameState();
+  if (data.version === SAVE_VERSION) {
+    if (typeof data.muted !== 'boolean') return null;
+    state.muted = data.muted;
   }
-
-  return {
-    coin: numberOrZero(value.coin),
-    wood: numberOrZero(value.wood),
-    stone: numberOrZero(value.stone),
-    knowledge: numberOrZero(value.knowledge),
-  };
-};
-
-const isValidBuildingId = (value: string): value is BuildingId =>
-  BUILDING_IDS.includes(value as BuildingId);
-
-export const normalizeGameState = (value: unknown): GameState | null => {
-  if (!isRecord(value) || value.version !== SAVE_VERSION) {
-    return null;
+  for (const key of RESOURCE_TYPES) {
+    const value = data.resources[key];
+    if (!count(value)) return null;
+    state.resources[key] = value;
   }
-
-  const resources = parseResources(value.resources);
-  const buildingsValue = value.buildings;
-  const statsValue = value.stats;
-
-  if (!resources || !isRecord(buildingsValue) || !isRecord(statsValue)) {
-    return null;
-  }
-
-  const fallback = createInitialGameState();
-  const buildings = { ...fallback.buildings };
-
-  for (const id of BUILDING_IDS) {
-    const savedBuilding = buildingsValue[id];
-
-    if (!isRecord(savedBuilding) || savedBuilding.id !== id) {
-      return null;
+  if (data.version === 1) {
+    if (!record(data.buildings)) return null;
+    const levels = { camp: 0, lumberYard: 0, quarry: 0, library: 0, workshop: 0 };
+    for (const id of BUILDING_IDS) {
+      const b = data.buildings[id];
+      if (!record(b) || b.id !== id || !count(b.level) || b.level > 5) return null;
+      levels[id] = b.level;
     }
-
-    buildings[id] = {
-      id,
-      level: Math.max(0, Math.min(5, Math.floor(numberOrZero(savedBuilding.level)))),
-    };
+    state.town = initialTown(levels);
+    state.guided = false;
+  } else {
+    if (!record(data.town) || typeof data.guided !== 'boolean') return null;
+    const { plots, extent } = data.town;
+    if (
+      !count(extent) ||
+      extent >= areas.length ||
+      !Array.isArray(plots) ||
+      plots.length > land.length
+    )
+      return null;
+    const placed: Plot[] = [];
+    const occupied = new Set<string>();
+    for (const p of plots) {
+      if (
+        !record(p) ||
+        typeof p.kind !== 'string' ||
+        !Object.hasOwn(catalog, p.kind) ||
+        typeof p.x !== 'number' ||
+        typeof p.z !== 'number' ||
+        !count(p.rotation) ||
+        p.rotation > 3 ||
+        !count(p.level) ||
+        p.level < 1
+      )
+        return null;
+      const item = plot(p.kind as Kind, { x: p.x, z: p.z }, p.rotation, p.level);
+      if (item.level > catalog[item.kind].max) return null;
+      for (const cell of footprint(item)) {
+        if (terrainIssue(cell, extent) || occupied.has(key(cell))) return null;
+        occupied.add(key(cell));
+      }
+      placed.push(item);
+    }
+    if (analyze(placed).stage > extent) return null;
+    state.town = { plots: placed, extent };
+    state.guided = data.guided;
   }
-
-  if (!RESOURCE_TYPES.every((resource) => Number.isFinite(resources[resource]))) {
-    return null;
+  for (const key of Object.keys(state.stats) as (keyof PlayerStats)[]) {
+    const value = data.stats[key];
+    if (!count(value)) return null;
+    state.stats[key] = value;
   }
-
-  return {
-    version: SAVE_VERSION,
-    resources,
-    buildings,
-    stats: {
-      completedPrompts: Math.floor(numberOrZero(statsValue.completedPrompts)),
-      totalKeystrokes: Math.floor(numberOrZero(statsValue.totalKeystrokes)),
-      totalMistakes: Math.floor(numberOrZero(statsValue.totalMistakes)),
-      bestCombo: Math.floor(numberOrZero(statsValue.bestCombo)),
-      currentCombo: Math.floor(numberOrZero(statsValue.currentCombo)),
-      totalScore: Math.floor(numberOrZero(statsValue.totalScore)),
-      fastestCpm: Math.floor(numberOrZero(statsValue.fastestCpm)),
-    },
-  };
-};
-
-export const parseSavedGame = (raw: string | null): GameState => {
-  if (!raw) {
-    return createInitialGameState();
-  }
-
+  return state;
+}
+export function readSave(raw: string | null) {
+  if (raw === null) return { state: createInitialGameState(), invalid: false };
+  let data: unknown;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return normalizeGameState(parsed) ?? createInitialGameState();
+    data = JSON.parse(raw);
   } catch {
-    return createInitialGameState();
+    return { state: createInitialGameState(), invalid: true };
   }
-};
-
-export const loadGame = (storage: Pick<Storage, 'getItem'>): GameState => {
-  try {
-    return parseSavedGame(storage.getItem(SAVE_KEY));
-  } catch {
-    return createInitialGameState();
-  }
-};
-
-export const saveGame = (storage: Pick<Storage, 'setItem'>, state: GameState): boolean => {
-  try {
-    storage.setItem(SAVE_KEY, JSON.stringify(state));
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-export const clearSavedGame = (storage: Pick<Storage, 'removeItem'>): boolean => {
-  try {
-    storage.removeItem(SAVE_KEY);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-export const isBuildingId = isValidBuildingId;
+  const state = migrate(data);
+  return { state: state ?? createInitialGameState(), invalid: !state };
+}
+export const parseSavedGame = (raw: string | null) => readSave(raw).state;

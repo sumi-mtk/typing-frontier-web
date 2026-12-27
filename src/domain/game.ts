@@ -1,13 +1,15 @@
 import { addResources, createResources } from './resources';
-import { createInitialBuildings, getComboMultiplier, getResourceMultiplier } from './city';
+import { initialTown, analyze, type Network } from './city';
 import type { GameState, Resources, TypingMetrics, TypingPrompt, TypingReward } from './types';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export const createInitialGameState = (): GameState => ({
   version: SAVE_VERSION,
+  muted: false,
   resources: createResources({ coin: 18, wood: 8 }),
-  buildings: createInitialBuildings(),
+  town: initialTown(),
+  guided: true,
   stats: {
     completedPrompts: 0,
     totalKeystrokes: 0,
@@ -30,24 +32,32 @@ export const calculateTypingReward = (
   state: GameState,
   prompt: TypingPrompt,
   metrics: TypingMetrics,
+  net: Network = analyze(state.town.plots),
 ): TypingReward => {
-  const lengthFactor = Math.max(1, prompt.text.length);
+  const lengthFactor = Math.max(1, prompt.tokens.length);
   const accuracyFactor = Math.max(0.1, Math.min(1, metrics.accuracy));
   const speedFactor = 1 + Math.min(0.55, metrics.cpm / 520);
-  const comboFactor = getComboMultiplier(state.buildings, metrics.combo);
+  const comboFactor = 1 + Math.min(0.85, metrics.combo * (0.025 + net.best.workshop * 0.035));
   const baseScore = Math.round(lengthFactor * 12 * accuracyFactor * speedFactor * comboFactor);
 
   const resources = createResources();
 
   for (const resource of Object.keys(BASE_REWARD) as Array<keyof Resources>) {
     const bias = prompt.rewardBias?.[resource] ?? 1;
-    const resourceMultiplier = getResourceMultiplier(state.buildings, resource);
+    const resourceMultiplier =
+      1 +
+      net.best[
+        ({ coin: 'camp', wood: 'lumberYard', stone: 'quarry', knowledge: 'library' } as const)[
+          resource
+        ]
+      ] *
+        (resource === 'coin' ? 0.08 : 0.16);
     const reward = BASE_REWARD[resource] * lengthFactor * accuracyFactor * speedFactor;
     resources[resource] = Math.max(0, Math.round(reward * comboFactor * resourceMultiplier * bias));
   }
 
   return {
-    resources,
+    resources: { ...resources, coin: resources.coin + net.bonus },
     score: baseScore,
   };
 };
@@ -56,8 +66,9 @@ export const applyTypingReward = (
   state: GameState,
   prompt: TypingPrompt,
   metrics: TypingMetrics,
+  net: Network = analyze(state.town.plots),
 ): GameState => {
-  const reward = calculateTypingReward(state, prompt, metrics);
+  const reward = calculateTypingReward(state, prompt, metrics, net);
   const nextCombo = metrics.accuracy >= 0.98 ? state.stats.currentCombo + 1 : 0;
 
   return {

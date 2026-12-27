@@ -5,24 +5,21 @@ export type Resources = Record<ResourceType, number>;
 export const BUILDING_IDS = ['camp', 'lumberYard', 'quarry', 'library', 'workshop'] as const;
 export type BuildingId = (typeof BUILDING_IDS)[number];
 
-export type BuildingState = {
-  id: BuildingId;
-  level: number;
-};
-
-export type BuildingDefinition = {
-  id: BuildingId;
-  name: string;
-  shortName: string;
-  description: string;
-  maxLevel: number;
-  baseCost: Resources;
-  effect: {
-    resource?: ResourceType;
-    resourceBonusPerLevel?: number;
-    comboBonusPerLevel?: number;
-  };
-};
+export const SHOPS = ['bakery', 'fish', 'florist', 'cafe'] as const;
+export type Kind =
+  | BuildingId
+  | (typeof SHOPS)[number]
+  | 'road'
+  | 'plaza'
+  | 'house'
+  | 'lamp'
+  | 'bench'
+  | 'tree'
+  | 'flowers'
+  | 'fountain';
+export type Cell = { x: number; z: number };
+export type Plot = Cell & { kind: Kind; rotation: number; level: number };
+export type Town = { plots: readonly Plot[]; extent: number };
 
 export type PlayerStats = {
   completedPrompts: number;
@@ -36,8 +33,10 @@ export type PlayerStats = {
 
 export type GameState = {
   version: number;
+  muted: boolean;
   resources: Resources;
-  buildings: Record<BuildingId, BuildingState>;
+  town: Town;
+  guided: boolean;
   stats: PlayerStats;
 };
 

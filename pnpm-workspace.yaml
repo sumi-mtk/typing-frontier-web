@@ -1,0 +1,3 @@
+# 親ディレクトリの workspace に取り込まれないよう、この repo を workspace root に固定する。
+packages:
+  - .
